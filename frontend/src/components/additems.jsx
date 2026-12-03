@@ -10,6 +10,8 @@ const AddItems = () => {
   const [barcode, setBarcode] = useState("");
   const [showScanner, setShowScanner] = useState(false);
   const [category_name, setCategory] = useState("");
+  const [categories, setCategories] = useState([]);
+  const [newCategory, setNewCategory] = useState(false);
   const [description, setDescription] = useState("");
   const [supplier, setSupplier] = useState("");
   const [autoPrice, setAutoPrice] = useState(false);
@@ -42,6 +44,24 @@ const AddItems = () => {
       .catch(() => {});
   }, []);
 
+  // Categories this store already uses, for the dropdown.
+  const loadCategories = useCallback(() => {
+    apiFetch("/products")
+      .then(({ ok, data }) => {
+        if (!ok) return;
+        const names = [
+          ...new Set((data.products || []).map((p) => p.category_name).filter(Boolean)),
+        ].sort((a, b) => a.localeCompare(b));
+        setCategories(names);
+        if (names.length === 0) setNewCategory(true);
+      })
+      .catch(() => setNewCategory(true));
+  }, []);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
   const suggestedPrice =
     markup !== null && cost !== "" ? Math.round(Number(cost) * (1 + markup / 100) * 100) / 100 : null;
 
@@ -59,7 +79,10 @@ const AddItems = () => {
     const formData = new FormData();
     formData.append("product_name", product_name);
     formData.append("barcode", barcode.trim());
-    formData.append("category_name", category_name);
+    // Reuse an existing category if only the capital letters differ.
+    const typed = category_name.trim();
+    const existing = categories.find((c) => c.toLowerCase() === typed.toLowerCase());
+    formData.append("category_name", existing || typed);
     formData.append("description", description);
     formData.append("supplier", supplier.trim());
     formData.append("auto_price", autoPrice ? "1" : "0");
@@ -83,6 +106,8 @@ const AddItems = () => {
         setProductName("");
         setBarcode("");
         setCategory("");
+        setNewCategory(false);
+        loadCategories();
         setDescription("");
         setSupplier("");
         setAutoPrice(false);
@@ -207,15 +232,54 @@ const AddItems = () => {
                   />
                 </div>
                 <div className="col-md-6">
-                  <input
-                    type="text"
-                    id="category"
-                    value={category_name}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="Category"
-                    className="form-control text-center"
-                    required
-                  />
+                  {!newCategory && categories.length > 0 ? (
+                    <select
+                      id="category"
+                      value={category_name}
+                      onChange={(e) => {
+                        if (e.target.value === "__new__") {
+                          setNewCategory(true);
+                          setCategory("");
+                        } else {
+                          setCategory(e.target.value);
+                        }
+                      }}
+                      className="form-select text-center"
+                      required
+                    >
+                      <option value="">Choose a category</option>
+                      {categories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                      <option value="__new__">+ Add new category…</option>
+                    </select>
+                  ) : (
+                    <div className="input-group">
+                      <input
+                        type="text"
+                        id="category"
+                        value={category_name}
+                        onChange={(e) => setCategory(e.target.value)}
+                        placeholder="New category name"
+                        className="form-control text-center"
+                        autoFocus={categories.length > 0}
+                        required
+                      />
+                      {categories.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary"
+                          onClick={() => {
+                            setNewCategory(false);
+                            setCategory("");
+                          }}
+                          title="Pick from existing categories"
+                        >
+                          <i className="fa-solid fa-list"></i>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="col-12">
