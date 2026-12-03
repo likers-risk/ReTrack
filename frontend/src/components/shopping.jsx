@@ -5,7 +5,7 @@ import { API_URL } from "../config";
 import BarcodeScanner from "./BarcodeScanner";
 import ImagePicker from "./ImagePicker";
 import StockModal from "./StockModal";
-import { apiFetch, errorMessage, peso } from "../api";
+import { apiFetch, errorMessage, peso, imageSrc } from "../api";
 import { getSavedProducts, isNetworkError, queueSale, saveProducts } from "../offline";
 
 const ProductView = () => {
@@ -617,7 +617,7 @@ const ProductView = () => {
                   {/* Product Image */}
                   {p.image ? (
                     <img
-                      src={`${API_URL}/storage/${p.image}`}
+                      src={imageSrc(p.image)}
                       className="card-img-top"
                       alt={p.product_name}
                       style={{
@@ -1186,7 +1186,7 @@ const ProductView = () => {
                   value={selectedProduct.imageFile || null}
                   currentUrl={
                     selectedProduct.image
-                      ? `${API_URL}/storage/${selectedProduct.image}`
+                      ? imageSrc(selectedProduct.image)
                       : null
                   }
                   onChange={(file) =>

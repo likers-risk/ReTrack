@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import UserProfile from "../assets/userprofile.png";
 import { API_URL } from "../config";
+import { imageSrc } from "../api";
 
 const EditProfile = () => {
   const [user, setUser] = useState(null);
@@ -208,7 +209,7 @@ const EditProfile = () => {
                     image
                       ? URL.createObjectURL(image)
                       : user.image
-                      ? `${API_URL}/storage/${user.image}`
+                      ? imageSrc(user.image)
                       : UserProfile
                   }
                   alt="Profile"

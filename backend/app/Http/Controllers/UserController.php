@@ -7,6 +7,7 @@ use App\Models\Order_item;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\ImageStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -36,7 +37,7 @@ class UserController extends Controller
         ]);
 
         if ($request->hasFile('image')) {
-            $validatedData['image'] = $request->file('image')->store('images', 'public');
+            $validatedData['image'] = ImageStorage::store($request->file('image'));
         }
 
         // Accounts created by an Admin can log in right away.
@@ -161,7 +162,7 @@ class UserController extends Controller
             if ($user->image) {
                 Storage::disk('public')->delete($user->image);
             }
-            $imagePath = $request->file('image')->store('images', 'public');
+            $imagePath = ImageStorage::store($request->file('image'));
             $user->image = $imagePath;
         }
 

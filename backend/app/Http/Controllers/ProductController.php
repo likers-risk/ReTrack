@@ -9,6 +9,7 @@ use App\Models\Order_item;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Stock;
+use App\Services\ImageStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -22,9 +23,7 @@ class ProductController extends Controller
         $products = Product::with(['categories', 'stocks'])->orderBy('product_name')->get();
 
         $products->transform(function ($product) {
-            $product->image_url = $product->image
-                ? asset('storage/' . $product->image)
-                : null;
+            $product->image_url = ImageStorage::url($product->image);
             return $product;
         });
 
@@ -64,7 +63,7 @@ class ProductController extends Controller
 
         $imagePath = null;
         if ($request->hasFile('image')) {
-            $imagePath = $request->file('image')->store('images', 'public');
+            $imagePath = ImageStorage::store($request->file('image'));
         }
 
         $autoPrice = $request->boolean('auto_price');
@@ -110,7 +109,7 @@ class ProductController extends Controller
     public function show(Product $product)
     {
         $product->load(['categories', 'stocks']);
-        $product->image_url = $product->image ? asset('storage/' . $product->image) : null;
+        $product->image_url = ImageStorage::url($product->image);
 
         return response()->json($product);
     }
@@ -141,7 +140,7 @@ class ProductController extends Controller
 
         $imagePath = $product->image;
         if ($request->hasFile('image')) {
-            $imagePath = $request->file('image')->store('images', 'public');
+            $imagePath = ImageStorage::store($request->file('image'));
         }
 
         $autoPrice = $request->has('auto_price') ? $request->boolean('auto_price') : $product->auto_price;
@@ -275,7 +274,7 @@ class ProductController extends Controller
             ], 404);
         }
 
-        $product->image_url = $product->image ? asset('storage/' . $product->image) : null;
+        $product->image_url = ImageStorage::url($product->image);
 
         return response()->json(['product' => $product]);
     }

@@ -34,6 +34,15 @@ export function errorMessage(data, fallback = "Something went wrong.") {
   return (data && data.message) || fallback;
 }
 
+/**
+ * Web address of a saved photo.
+ * New photos are full Cloudinary addresses (https://...); older ones are paths on the backend.
+ */
+export function imageSrc(stored) {
+  if (!stored) return null;
+  return /^https?:\/\//.test(stored) ? stored : `${API_URL}/storage/${stored}`;
+}
+
 export const isAdmin = () => localStorage.getItem("role") === "Admin";
 
 export const peso = (n) =>

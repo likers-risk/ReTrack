@@ -20,7 +20,7 @@ const AddItems = () => {
   const [expiration_date, setExpiration] = useState("");
   const [image, setImage] = useState(null);
   const [error, setError] = useState("");
-  const [isVisible, setIsVisible] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [click, setClick] = useState(false);
 
@@ -53,6 +53,8 @@ const AddItems = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setSavedMessage("");
+    setClick(true); // prevent double-saving while this one is sending
 
     const formData = new FormData();
     formData.append("product_name", product_name);
@@ -76,7 +78,8 @@ const AddItems = () => {
       });
 
       if (response.ok) {
-        setIsVisible(true);
+        // Stay on Add Item so the next product can be added right away.
+        setSavedMessage(`"${product_name}" was added. You can add the next item.`);
         setProductName("");
         setBarcode("");
         setCategory("");
@@ -88,9 +91,11 @@ const AddItems = () => {
         setQuantity("");
         setExpiration("");
         setImage(null);
-        setClick(true);
-
-        setTimeout(() => navigate("/dashboard"), 1500);
+        setTimeout(() => {
+          document.getElementById("barcode")?.focus();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }, 0);
+        setTimeout(() => setSavedMessage(""), 6000);
       } else {
         const errorData = await response.json();
         setError(
@@ -102,6 +107,8 @@ const AddItems = () => {
       }
     } catch {
       setError("Failed to connect to the server. Please check your network.");
+    } finally {
+      setClick(false);
     }
   };
 
@@ -134,35 +141,24 @@ const AddItems = () => {
 
   return (
     <>
-      {isVisible && (
-        <div
-          className="modal fade show"
-          style={{ display: "block" }}
-          tabIndex="-1"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content">
-              <div className="modal-header border-0 pb-0 justify-content-center">
-                <h5 className="modal-title fs-4 fw-bold text-success">
-                  Success!
-                </h5>
-              </div>
-              <div className="modal-body text-center pt-2">
-                <p>Item added successfully.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="container py-4 px-3">
         <div
           className="card shadow-lg border-0 rounded-4 mx-auto"
           style={{ maxWidth: "700px" }}
         >
           <div className="card-body p-4">
+            {savedMessage && (
+              <div className="alert alert-success d-flex align-items-center py-2" role="status">
+                <i className="fa-solid fa-circle-check me-2"></i>
+                <span>{savedMessage}</span>
+                <button
+                  type="button"
+                  className="btn-close ms-auto"
+                  aria-label="Close"
+                  onClick={() => setSavedMessage("")}
+                />
+              </div>
+            )}
             <h4 className="text-center mb-4 fw-bold">Add New Product</h4>
 
             <form onSubmit={handleSubmit}>
@@ -353,7 +349,7 @@ const AddItems = () => {
                 className="btn btn-primary w-100 mt-4 fw-semibold"
                 disabled={click}
               >
-                Save
+                {click ? "Saving…" : "Save"}
               </button>
             </form>
             {showScanner && (

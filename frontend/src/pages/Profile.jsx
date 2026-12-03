@@ -4,6 +4,7 @@ import UserProfile from "../assets/userprofile.png";
 import "../CSS/User.css";
 import "../CSS/Profile.css";
 import { API_URL } from "../config";
+import { imageSrc } from "../api";
 
 const Profile = ({ userId }) => {
   const [user, setUser] = useState(null);
@@ -165,7 +166,7 @@ const Profile = ({ userId }) => {
           <img
             src={
               user.image
-                ? `${API_URL}/storage/${user.image}`
+                ? imageSrc(user.image)
                 : UserProfile
             }
             alt="User profile"

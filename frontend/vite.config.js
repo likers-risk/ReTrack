@@ -31,6 +31,16 @@ export default defineConfig({
         navigateFallback: '/index.html',
         runtimeCaching: [
           {
+            // Product photos stored on Cloudinary: keep a copy for offline viewing.
+            urlPattern: ({ url }) => url.hostname === 'res.cloudinary.com',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'cloud-photos',
+              expiration: { maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             // Product photos from the backend: keep a copy for offline viewing.
             urlPattern: ({ url }) => url.pathname.startsWith('/storage/'),
             handler: 'CacheFirst',

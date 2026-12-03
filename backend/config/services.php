@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    // Permanent photo storage. Set CLOUDINARY_URL on Render (cloudinary://KEY:SECRET@CLOUD_NAME).
+    'cloudinary' => [
+        'url' => env('CLOUDINARY_URL'),
+    ],
+
 ];
