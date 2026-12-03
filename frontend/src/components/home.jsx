@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { API_URL } from "../config";
-import { apiFetch } from "../api";
+import { apiFetch, peso } from "../api";
 
 export default function Home() {
   const { isDarkMode } = useTheme();
@@ -86,7 +86,7 @@ export default function Home() {
             style={{ minWidth: "160px" }}
           >
             <h5>Total Sales</h5>
-            <p className="fs-4 fw-bold mb-0">₱{totalSales}</p>
+            <p className="fs-4 fw-bold mb-0">{peso(totalSales)}</p>
           </div>
         </div>
 
@@ -96,7 +96,7 @@ export default function Home() {
             style={{ minWidth: "160px" }}
           >
             <h5>Total Revenue</h5>
-            <p className="fs-4 fw-bold mb-0">₱{totalRevenue}</p>
+            <p className="fs-4 fw-bold mb-0">{peso(totalRevenue)}</p>
           </div>
         </div>
 
@@ -258,7 +258,7 @@ export default function Home() {
                         border: "1px solid #dee2e6",
                       }}
                     >
-                      ₱{p.price}
+                      {peso(p.price)}
                     </td>
                     <td
                       style={{

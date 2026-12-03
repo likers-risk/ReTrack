@@ -180,7 +180,7 @@ class OrderController extends Controller
             ->sum('amount');
 
         return response()->json([
-            'total_sales' => (float) $totalSales,
+            'total_sales' => round((float) $totalSales, 2),
         ]);
     }
 
@@ -196,7 +196,7 @@ class OrderController extends Controller
             ->sum(DB::raw('order_items.quantity * (order_items.list_price - COALESCE(order_items.unit_cost, products.cost))'));
 
         return response()->json([
-            'revenue' => (float) $revenue,
+            'revenue' => round((float) $revenue, 2),
         ]);
     }
 }

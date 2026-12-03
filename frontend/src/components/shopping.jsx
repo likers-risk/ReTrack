@@ -686,7 +686,7 @@ const ProductView = () => {
                         className="fw-bold mb-1"
                         style={{ fontSize: "18px", color: "#4f46e5" }}
                       >
-                        ₱{p.price}
+                        {peso(p.price)}
                       </p>
 
                       <div className="d-flex justify-content-between align-items-center mb-2">
@@ -866,7 +866,7 @@ const ProductView = () => {
                               fontSize: "14px",
                             }}
                           >
-                            ₱{(item.price * item.quantity).toFixed(2)}
+                            {peso(item.price * item.quantity)}
                           </span>
                         </div>
 
@@ -976,7 +976,7 @@ const ProductView = () => {
                           fontSize: "18px",
                         }}
                       >
-                        ₱{totalPrice.toFixed(2)}
+                        {peso(totalPrice)}
                       </span>
                     </div>
 

@@ -85,8 +85,8 @@ class SaleController extends Controller
         $ordersCount = $since()->count();
 
         return response()->json([
-            'total_amount' => (float) $totalAmount,
-            'today_amount' => (float) $todayAmount,
+            'total_amount' => round((float) $totalAmount, 2),
+            'today_amount' => round((float) $todayAmount, 2),
             'orders_count' => $ordersCount,
         ]);
     }
