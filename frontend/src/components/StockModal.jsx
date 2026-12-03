@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useState } from "react";
 import { apiFetch, errorMessage } from "../api";
 import { isNetworkError, queueStockChange } from "../offline";
@@ -54,7 +55,8 @@ export default function StockModal({ product, onClose, onDone }) {
     }
   };
 
-  return (
+  // Rendered on top of the whole page (not inside the card), so it is never squeezed or cut off.
+  return createPortal(
     <div className="modal d-block" style={{ backgroundColor: "rgba(0,0,0,0.5)" }} onClick={onClose}>
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
         <form className="modal-content" onSubmit={handleSubmit}>
@@ -149,6 +151,7 @@ export default function StockModal({ product, onClose, onDone }) {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

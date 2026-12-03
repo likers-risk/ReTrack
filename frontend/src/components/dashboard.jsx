@@ -12,7 +12,10 @@ const Dashboard = () => {
   const { isDarkMode, toggleTheme } = useTheme();
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  // On phones the side menu starts as icons only, so the page has room.
+  const [isCollapsed, setIsCollapsed] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 768
+  );
   const [showUserMenu, setShowUserMenu] = useState(false);
 
   useEffect(() => {

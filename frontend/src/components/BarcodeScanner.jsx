@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { BarcodeDetector, prepareZXingModule } from "barcode-detector/ponyfill";
 import zxingWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
@@ -157,7 +158,8 @@ export default function BarcodeScanner({ onDetected, onClose }) {
     }
   };
 
-  return (
+  // Rendered on top of the whole page (not inside the card), so it is never squeezed or cut off.
+  return createPortal(
     <div
       className="modal d-block"
       style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
@@ -179,12 +181,19 @@ export default function BarcodeScanner({ onDetected, onClose }) {
               <div className="alert alert-danger mb-0">{error}</div>
             ) : (
               <>
-                <div style={{ position: "relative" }}>
+                {/* The box follows the video's real shape, so the green area matches what is scanned */}
+                <div style={{ position: "relative", display: "inline-block", maxWidth: "100%" }}>
                   <video
                     ref={videoRef}
                     playsInline
                     muted
-                    style={{ width: "100%", borderRadius: "8px", background: "#000" }}
+                    style={{
+                      display: "block",
+                      maxWidth: "100%",
+                      maxHeight: "50vh",
+                      borderRadius: "8px",
+                      background: "#000",
+                    }}
                   />
                   <div
                     style={{
@@ -240,6 +249,7 @@ export default function BarcodeScanner({ onDetected, onClose }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

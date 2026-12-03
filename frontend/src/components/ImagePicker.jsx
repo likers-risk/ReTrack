@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 
 const MAX_SIDE = 1280; // longest side in pixels after shrinking
@@ -82,7 +83,8 @@ function WebcamModal({ onCapture, onClose }) {
     );
   };
 
-  return (
+  // Rendered on top of the whole page (not inside the card), so it is never squeezed or cut off.
+  return createPortal(
     <div
       className="modal d-block"
       style={{ backgroundColor: "rgba(0,0,0,0.7)", zIndex: 2000 }}
@@ -104,7 +106,7 @@ function WebcamModal({ onCapture, onClose }) {
                 ref={videoRef}
                 playsInline
                 muted
-                style={{ width: "100%", borderRadius: "8px", background: "#000" }}
+                style={{ width: "100%", maxHeight: "55vh", objectFit: "contain", borderRadius: "8px", background: "#000" }}
               />
             )}
           </div>
@@ -120,7 +122,8 @@ function WebcamModal({ onCapture, onClose }) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
