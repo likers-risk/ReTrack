@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
 import { API_URL } from "../config";
@@ -24,6 +24,10 @@ const ProductView = () => {
   const [scanCode, setScanCode] = useState("");
   const [scanMessage, setScanMessage] = useState(null);
   const [showScanner, setShowScanner] = useState(false);
+  const [viewMode, setViewMode] = useState(
+    () => localStorage.getItem("retrack_shop_view") || "grid"
+  );
+  const [categoryFilter, setCategoryFilter] = useState("");
   const scanInputRef = useRef(null);
 
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -41,6 +45,37 @@ const ProductView = () => {
     (sum, item) => sum + item.price * item.quantity,
     0
   );
+
+  const changeView = (mode) => {
+    setViewMode(mode);
+    localStorage.setItem("retrack_shop_view", mode);
+  };
+
+  // Categories present in the current product list, A-Z.
+  const categoryOptions = [
+    ...new Set(products.map((p) => p.category_name || "Uncategorized")),
+  ].sort((a, b) => a.localeCompare(b));
+  if (categoryFilter && !categoryOptions.includes(categoryFilter)) {
+    categoryOptions.push(categoryFilter);
+  }
+
+  const shownProducts = products.filter(
+    (p) => !categoryFilter || (p.category_name || "Uncategorized") === categoryFilter
+  );
+
+  // List view: grouped by category, then product name A-Z.
+  const listGroups = Object.entries(
+    shownProducts.reduce((groups, p) => {
+      const cat = p.category_name || "Uncategorized";
+      (groups[cat] = groups[cat] || []).push(p);
+      return groups;
+    }, {})
+  )
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([cat, items]) => [
+      cat,
+      [...items].sort((a, b) => (a.product_name || "").localeCompare(b.product_name || "")),
+    ]);
 
   const fetchProducts = async () => {
     try {
@@ -551,8 +586,8 @@ const ProductView = () => {
               onClose={() => setShowScanner(false)}
             />
           )}
-          <div className="mb-5" style={{ maxWidth: "400px" }}>
-            <div className="input-group">
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <div className="input-group" style={{ maxWidth: "400px", flex: "1 1 240px" }}>
               <input
                 type="text"
                 className="form-control"
@@ -578,7 +613,53 @@ const ProductView = () => {
                 <i className="fa-solid fa-search"></i>
               </span>
             </div>
+
+            <select
+              className="form-select"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filter by category"
+              style={{
+                maxWidth: "220px",
+                flex: "1 1 160px",
+                backgroundColor: isDarkMode ? "#4b5563" : "white",
+                color: isDarkMode ? "#f9fafb" : "#1f2937",
+                borderColor: isDarkMode ? "#6b7280" : "#dee2e6",
+              }}
+            >
+              <option value="">All categories</option>
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+
+            <div className="btn-group" role="group" aria-label="Product view">
+              <button
+                type="button"
+                className={`btn ${viewMode === "grid" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => changeView("grid")}
+                title="Show with pictures"
+              >
+                <i className="fa-solid fa-table-cells-large me-1"></i>Pictures
+              </button>
+              <button
+                type="button"
+                className={`btn ${viewMode === "list" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => changeView("list")}
+                title="Show as a list without pictures"
+              >
+                <i className="fa-solid fa-list me-1"></i>List
+              </button>
+            </div>
           </div>
+
+          {!isLoading && !isSearching && products.length > 0 && (
+            <p className="small mb-3" style={{ color: isDarkMode ? "#9ca3af" : "#6b7280" }}>
+              Showing {shownProducts.length} of {products.length} product
+              {products.length === 1 ? "" : "s"}
+              {categoryFilter && <> in <strong>{categoryFilter}</strong></>}
+            </p>
+          )}
 
           {(isLoading || isSearching) && (
             <div className="flex justify-center items-center py-5 text-lg text-blue-500">
@@ -591,7 +672,7 @@ const ProductView = () => {
             </div>
           )}
 
-          {!isLoading && !isSearching && products.length === 0 && !error && (
+          {!isLoading && !isSearching && shownProducts.length === 0 && !error && (
             <div className="text-center py-5">
               <h4 style={{ color: isDarkMode ? "#9ca3af" : "#6b7280" }}>
                 No products found
@@ -599,8 +680,28 @@ const ProductView = () => {
             </div>
           )}
 
+          {viewMode === "list" && shownProducts.length > 0 && (
+            <ProductList
+              groups={listGroups}
+              isDarkMode={isDarkMode}
+              isAdmin={isAdmin}
+              onAdd={handleAddToCart}
+              onStock={setStockProduct}
+              onUpdate={(p) => {
+                setSelectedProduct(p);
+                setShowUpdateModal(true);
+              }}
+              onDelete={(p) => {
+                if (window.confirm(`Remove ${p.product_name} from the list? Its sales history is kept.`)) {
+                  deleteProduct(p.id);
+                }
+              }}
+            />
+          )}
+
+          {viewMode === "grid" && (
           <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-4">
-            {products.map((p) => (
+            {shownProducts.map((p) => (
               <div className="col" key={p.id}>
                 <div
                   className="card h-100 shadow-sm border-0 rounded-3 cursor-pointer"
@@ -777,6 +878,7 @@ const ProductView = () => {
               </div>
             ))}
           </div>
+          )}
         </div>
 
         <div className="col-md-3">
@@ -1224,3 +1326,132 @@ const ProductView = () => {
 };
 
 export default ProductView;
+
+function ProductList({ groups, isDarkMode, isAdmin, onAdd, onStock, onUpdate, onDelete }) {
+  const text = isDarkMode ? "#f9fafb" : "#1f2937";
+  const muted = isDarkMode ? "#9ca3af" : "#6b7280";
+  const bg = isDarkMode ? "#374151" : "white";
+  const headBg = isDarkMode ? "#4b5563" : "#eef2ff";
+  const cell = { backgroundColor: bg, color: text, verticalAlign: "middle", fontSize: "14px" };
+
+  return (
+    <div className="card shadow-sm border-0" style={{ backgroundColor: bg }}>
+      <div className="table-responsive">
+        <table className="table table-hover mb-0">
+          <thead>
+            <tr>
+              {["Product", "Price", "Stock", "Expiry", ""].map((h, i) => (
+                <th
+                  key={i}
+                  style={{ ...cell, color: muted, fontSize: "12px", textTransform: "uppercase" }}
+                  className={i === 4 ? "text-end" : i === 3 ? "d-none d-sm-table-cell" : ""}
+                >
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map(([category, items]) => (
+              <Fragment key={category}>
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="fw-bold"
+                    style={{ ...cell, backgroundColor: headBg, color: isDarkMode ? "#f9fafb" : "#4338ca" }}
+                  >
+                    <i className="fa-solid fa-tag me-2"></i>
+                    {category}
+                    <span className="fw-normal ms-2" style={{ color: muted, fontSize: "12px" }}>
+                      ({items.length})
+                    </span>
+                  </td>
+                </tr>
+                {items.map((p) => {
+                  const qty = p.stocks?.quantity ?? 0;
+                  return (
+                    <tr key={p.id} onClick={() => onAdd(p)} style={{ cursor: "pointer" }} title="Tap to add to cart">
+                      <td style={cell}>
+                        <div className="fw-semibold">{p.product_name}</div>
+                        {p.barcode && (
+                          <small className="d-block" style={{ color: muted }}>
+                            <i className="fa-solid fa-barcode me-1"></i>
+                            {p.barcode}
+                          </small>
+                        )}
+                        {p.expiration_date && (
+                          <small className="d-block d-sm-none" style={{ color: muted }}>
+                            Exp:{" "}
+                            {new Date(p.expiration_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </small>
+                        )}
+                      </td>
+                      <td style={{ ...cell, color: "#4f46e5", fontWeight: 600, whiteSpace: "nowrap" }}>
+                        {peso(p.price)}
+                      </td>
+                      <td style={{ ...cell, color: qty <= 0 ? "#dc2626" : text, fontWeight: qty <= 0 ? 600 : 400 }}>
+                        {qty <= 0 ? "Out" : qty}
+                      </td>
+                      <td className="d-none d-sm-table-cell" style={{ ...cell, color: muted, whiteSpace: "nowrap", fontSize: "13px" }}>
+                        {p.expiration_date
+                          ? new Date(p.expiration_date).toLocaleDateString("en-US", {
+                              month: "short",
+                              year: "numeric",
+                            })
+                          : "None"}
+                      </td>
+                      <td style={cell} className="text-end">
+                        <div className="d-inline-flex flex-column flex-sm-row gap-1">
+                          <button
+                            className="btn btn-sm btn-outline-success"
+                            title="Stock"
+                            aria-label={`Stock for ${p.product_name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onStock(p);
+                            }}
+                          >
+                            <i className="fa-solid fa-boxes-stacked"></i>
+                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                className="btn btn-sm btn-outline-primary"
+                                title="Update"
+                                aria-label={`Update ${p.product_name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdate(p);
+                                }}
+                              >
+                                <i className="fa-solid fa-pen"></i>
+                              </button>
+                              <button
+                                className="btn btn-sm btn-outline-danger"
+                                title="Delete"
+                                aria-label={`Delete ${p.product_name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDelete(p);
+                                }}
+                              >
+                                <i className="fa-solid fa-trash"></i>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
