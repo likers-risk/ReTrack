@@ -38,6 +38,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/reports', [ReportController::class, 'index']);
 
         // Sales history can only be created, edited or deleted by an Admin
+        Route::post('/sales/reset', [SaleController::class, 'resetTotals']);
+        Route::delete('/sales/reset', [SaleController::class, 'undoReset']);
         Route::post('/sales', [SaleController::class, 'store']);
         Route::put('/sales/{id}', [SaleController::class, 'update']);
         Route::delete('/sales/{id}', [SaleController::class, 'destroy']);

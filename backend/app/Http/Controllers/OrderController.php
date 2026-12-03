@@ -175,7 +175,9 @@ class OrderController extends Controller
     public function totalSales()
     {
 
-        $totalSales = Sale::sum('amount');
+        $totalSales = Sale::query()
+            ->when(Setting::salesResetAt(), fn ($q, $at) => $q->where('date', '>=', $at))
+            ->sum('amount');
 
         return response()->json([
             'total_sales' => (float) $totalSales,
@@ -190,6 +192,7 @@ class OrderController extends Controller
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->where('orders.store_id', request()->user()->store_id)
+            ->when(Setting::salesResetAt(), fn ($q, $at) => $q->where('orders.created_at', '>=', $at))
             ->sum(DB::raw('order_items.quantity * (order_items.list_price - COALESCE(order_items.unit_cost, products.cost))'));
 
         return response()->json([

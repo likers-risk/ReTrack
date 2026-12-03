@@ -368,7 +368,8 @@ class ProductController extends Controller
         )
             ->with('product')
             // only this store's orders
-            ->whereIn('order_id', Order::select('id'))
+            ->whereIn('order_id', Order::select('id')
+                ->when(Setting::salesResetAt(), fn ($q, $at) => $q->where('created_at', '>=', $at)))
             ->groupBy('product_id')
             ->orderByDesc('total_sold')
             ->take(5)

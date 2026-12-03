@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Line } from "react-chartjs-2";
 import {
   Chart as ChartJS,
@@ -11,6 +12,7 @@ import {
   Legend,
 } from "chart.js";
 import { API_URL } from "../config";
+import { apiFetch, errorMessage, isAdmin } from "../api";
 
 ChartJS.register(
   CategoryScale,
@@ -30,34 +32,63 @@ const Sales = () => {
   const [graphData, setGraphData] = useState({ labels: [], data: [] });
 
   const [showAll, setShowAll] = useState(false);
+  const [resetInfo, setResetInfo] = useState(null); // { at, by } of the last "Reset totals"
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetMessage, setResetMessage] = useState(null);
+  const [resetting, setResetting] = useState(false);
+
+  const fetchSales = useCallback(async () => {
+    const authToken = localStorage.getItem("authToken");
+    if (!authToken) {
+      setError("Unauthorized. Please login.");
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/sales`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+
+      if (!response.ok) throw new Error("Failed to fetch sales.");
+
+      const data = await response.json();
+      setSales(data.sales || []);
+      prepareGraph(data.sales || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchSales = async () => {
-      const authToken = localStorage.getItem("authToken");
-      if (!authToken) {
-        setError("Unauthorized. Please login.");
-        return;
-      }
-
-      try {
-        const response = await fetch(`${API_URL}/api/sales`, {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-
-        if (!response.ok) throw new Error("Failed to fetch sales.");
-
-        const data = await response.json();
-        setSales(data.sales || []);
-        prepareGraph(data.sales || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchSales();
-  }, []);
+    // When were the totals last reset?
+    apiFetch("/settings")
+      .then(({ ok, data }) => ok && setResetInfo(data.sales_reset || null))
+      .catch(() => {});
+  }, [fetchSales]);
+
+  const resetTotals = async (undo = false) => {
+    setResetting(true);
+    setResetMessage(null);
+    try {
+      const { ok, data } = await apiFetch("/sales/reset", { method: undo ? "DELETE" : "POST" });
+      if (ok) {
+        setResetInfo(data.sales_reset);
+        setResetMessage({ type: "success", text: data.message });
+        setShowResetConfirm(false);
+        setLoading(true);
+        await fetchSales();
+      } else {
+        setResetMessage({ type: "danger", text: errorMessage(data) });
+      }
+    } catch {
+      setResetMessage({ type: "danger", text: "Can't reach the server. Resetting needs internet." });
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const prepareGraph = (salesData) => {
     const sorted = [...salesData].sort(
@@ -127,6 +158,71 @@ const Sales = () => {
     >
       <h3 className="mb-3">Sales Dashboard</h3>
 
+      {resetMessage && (
+        <div className={`alert alert-${resetMessage.type} d-flex align-items-center py-2`}>
+          <span>{resetMessage.text}</span>
+          <button className="btn-close ms-auto" onClick={() => setResetMessage(null)} aria-label="Close" />
+        </div>
+      )}
+      {resetInfo && (
+        <div className="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2 small">
+          <i className="fa-solid fa-circle-info"></i>
+          <span>
+            Counting sales since <strong>{new Date(resetInfo.at).toLocaleString()}</strong>
+            {resetInfo.by ? ` (reset by ${resetInfo.by})` : ""}. Older sales are in{" "}
+            <strong>My Profile → Sales Report</strong>.
+          </span>
+          {isAdmin() && (
+            <button
+              className="btn btn-sm btn-link ms-auto p-0"
+              onClick={() => resetTotals(true)}
+              disabled={resetting}
+            >
+              Undo reset
+            </button>
+          )}
+        </div>
+      )}
+
+      {showResetConfirm &&
+        createPortal(
+          <div
+            className="modal d-block"
+            style={{ backgroundColor: "rgba(0,0,0,0.5)" }}
+            onClick={() => setShowResetConfirm(false)}
+          >
+            <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-content">
+                <div className="modal-header">
+                  <h5 className="modal-title">
+                    <i className="fa-solid fa-rotate-left me-2"></i>Reset totals?
+                  </h5>
+                  <button type="button" className="btn-close" onClick={() => setShowResetConfirm(false)} />
+                </div>
+                <div className="modal-body">
+                  <p className="mb-2">
+                    <strong>Total Sales</strong>, <strong>Total Revenue</strong> and <strong>Top Products</strong> will
+                    start again from <strong>₱0</strong>, counting only sales made from now on.
+                  </p>
+                  <p className="mb-0 text-muted small">
+                    Nothing is deleted. Past sales stay in My Profile → Sales Report, and you can undo this.
+                    Stock and products are not changed.
+                  </p>
+                </div>
+                <div className="modal-footer">
+                  <button className="btn btn-secondary" onClick={() => setShowResetConfirm(false)}>
+                    Cancel
+                  </button>
+                  <button className="btn btn-danger" onClick={() => resetTotals(false)} disabled={resetting}>
+                    {resetting ? "Resetting…" : "Yes, reset totals"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {error && <p className="text-danger">{error}</p>}
 
       {!loading && !error && (
@@ -171,7 +267,7 @@ const Sales = () => {
               className="btn btn-secondary"
               onClick={() => setFilterDate("")}
             >
-              Reset
+              Clear
             </button>
             <button
               className="btn btn-outline-success ms-auto"
@@ -179,6 +275,16 @@ const Sales = () => {
             >
               Export CSV
             </button>
+            {isAdmin() && (
+              <button
+                className="btn btn-outline-danger"
+                onClick={() => setShowResetConfirm(true)}
+                title="Start Total Sales and Revenue from zero"
+              >
+                <i className="fa-solid fa-rotate-left me-1"></i>
+                Reset totals
+              </button>
+            )}
           </div>
 
           <div className="mb-4">

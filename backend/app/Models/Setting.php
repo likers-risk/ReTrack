@@ -42,6 +42,28 @@ class Setting extends Model
         return $out;
     }
 
+    /**
+     * When the Admin last pressed "Reset totals" (null = never).
+     * Totals and top products only count sales from this moment on; older sales stay in reports.
+     */
+    public static function salesResetAt(): ?\Carbon\Carbon
+    {
+        $value = static::where('key', 'sales_reset_at')->value('value');
+        return $value ? \Carbon\Carbon::parse($value) : null;
+    }
+
+    public static function salesResetInfo(): ?array
+    {
+        $at = static::salesResetAt();
+        if (!$at) {
+            return null;
+        }
+        return [
+            'at' => $at->toIso8601String(),
+            'by' => static::where('key', 'sales_reset_by')->value('value'),
+        ];
+    }
+
     public static function markup(): float
     {
         return (float) static::getValue('markup_percent');

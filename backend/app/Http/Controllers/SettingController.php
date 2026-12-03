@@ -16,6 +16,7 @@ class SettingController extends Controller
         return response()->json([
             'settings' => Setting::allValues(),
             'store_name' => $request->user()->store?->name,
+            'sales_reset' => Setting::salesResetInfo(),
         ]);
     }
 
