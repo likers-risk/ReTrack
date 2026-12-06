@@ -18,11 +18,11 @@ class InventoryLog extends Model
     ];
 
     protected $casts = [
-        'quantity_change' => 'integer',
-        'quantity_after' => 'integer',
+        'quantity_change' => 'float',
+        'quantity_after' => 'float',
     ];
 
-    public static function record(Product $product, ?User $user, string $type, int $change, ?int $after, ?string $note = null, array $extra = []): self
+    public static function record(Product $product, ?User $user, string $type, float $change, ?float $after, ?string $note = null, array $extra = []): self
     {
         return static::create(array_merge([
             'product_id' => $product->id,

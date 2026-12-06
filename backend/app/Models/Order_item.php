@@ -10,13 +10,16 @@ class Order_item extends Model
         'product_id',
         'quantity',
         'list_price',
-        'unit_cost'
+        'unit_cost',
+        'line_total'
     ];
 
     // Always send these as numbers (Postgres returns decimals as text).
     protected $casts = [
         'list_price' => 'float',
         'unit_cost' => 'float',
+        'quantity' => 'float',
+        'line_total' => 'float',
     ];
 
     public function product()

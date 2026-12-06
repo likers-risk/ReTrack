@@ -13,6 +13,7 @@ use App\Services\ImageStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 class ProductController extends Controller
@@ -48,10 +49,17 @@ class ProductController extends Controller
             'auto_price' => 'nullable|boolean',
             'price' => 'required_unless:auto_price,1,true|nullable|numeric|min:0',
             'cost' => 'required|numeric|min:0',
-            'quantity' => 'required|integer|min:0',
+            'quantity' => 'required|numeric|min:0|max:1000000',
+            'unit' => ['nullable', Rule::in(Product::UNITS)],
+            'bundle_qty' => 'nullable|integer|min:2|max:1000',
+            'bundle_price' => 'nullable|required_with:bundle_qty|numeric|min:0',
             'expiration_date' => 'nullable|date',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:2048',
         ]);
+
+        $unit = $validatedData['unit'] ?? 'pc';
+        $validatedData['quantity'] = static::checkQuantity($validatedData['quantity'], $unit, 'quantity');
+        [$bundleQty, $bundlePrice] = static::bundleFrom($validatedData, $unit);
 
         if (Product::where('product_name', $validatedData['product_name'])->exists()) {
             return response()->json([
@@ -71,7 +79,7 @@ class ProductController extends Controller
             ? Product::srpFor((float) $validatedData['cost'])
             : $validatedData['price'];
 
-        $product = DB::transaction(function () use ($validatedData, $category, $imagePath, $autoPrice, $price, $request) {
+        $product = DB::transaction(function () use ($validatedData, $category, $imagePath, $autoPrice, $price, $request, $unit, $bundleQty, $bundlePrice) {
             $product = Product::create([
                 'product_name' => $validatedData['product_name'],
                 'barcode' => $validatedData['barcode'] ?? null,
@@ -83,6 +91,9 @@ class ProductController extends Controller
                 'expiration_date' => $validatedData['expiration_date'] ?? null,
                 'category_id' => $category->id,
                 'image' => $imagePath,
+                'unit' => $unit,
+                'bundle_qty' => $bundleQty,
+                'bundle_price' => $bundlePrice,
             ]);
 
             Stock::create([
@@ -92,7 +103,7 @@ class ProductController extends Controller
 
             InventoryLog::record(
                 $product, $request->user(), 'added',
-                (int) $validatedData['quantity'], (int) $validatedData['quantity'], 'New product'
+                $validatedData['quantity'], $validatedData['quantity'], 'New product'
             );
 
             return $product;
@@ -129,10 +140,20 @@ class ProductController extends Controller
             'auto_price' => 'nullable|boolean',
             'price' => 'required_unless:auto_price,1,true|nullable|numeric|min:0',
             'cost' => 'required|numeric|min:0',
-            'stocks.quantity' => 'required|integer|min:0',
+            'stocks.quantity' => 'required|numeric|min:0|max:1000000',
+            'unit' => ['sometimes', Rule::in(Product::UNITS)],
+            'bundle_qty' => 'sometimes|nullable|integer|min:2|max:1000',
+            'bundle_price' => 'sometimes|nullable|required_with:bundle_qty|numeric|min:0',
             'expiration_date' => 'sometimes|nullable|date',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:2048'
         ]);
+
+        $unit = $validatedData['unit'] ?? $product->unit ?? 'pc';
+        $validatedData['stocks']['quantity'] = static::checkQuantity($validatedData['stocks']['quantity'], $unit, 'stocks.quantity');
+        // Bundle fields not sent at all = keep the current bundle.
+        [$bundleQty, $bundlePrice] = array_key_exists('bundle_qty', $validatedData)
+            ? static::bundleFrom($validatedData, $unit)
+            : (in_array($unit, ['kg', 'L'], true) ? [null, null] : [$product->bundle_qty, $product->bundle_price]);
 
         $category = isset($validatedData['category_name'])
             ? Category::firstOrCreate(['category_name' => $validatedData['category_name']])
@@ -148,7 +169,7 @@ class ProductController extends Controller
             ? Product::srpFor((float) $validatedData['cost'])
             : $validatedData['price'];
 
-        DB::transaction(function () use ($product, $validatedData, $category, $imagePath, $autoPrice, $price, $request) {
+        DB::transaction(function () use ($product, $validatedData, $category, $imagePath, $autoPrice, $price, $request, $unit, $bundleQty, $bundlePrice) {
             $product->update([
                 'product_name' => $validatedData['product_name'] ?? $product->product_name,
                 'barcode' => $validatedData['barcode'] ?? null,
@@ -163,12 +184,15 @@ class ProductController extends Controller
                     : $product->expiration_date,
                 'category_id' => $category?->id ?? $product->category_id,
                 'image' => $imagePath,
+                'unit' => $unit,
+                'bundle_qty' => $bundleQty,
+                'bundle_price' => $bundlePrice,
             ]);
 
             $stock = $product->stocks()->firstOrCreate([], ['quantity' => 0]);
-            $before = (int) $stock->quantity;
-            $after = (int) $validatedData['stocks']['quantity'];
-            if ($before !== $after) {
+            $before = (float) $stock->quantity;
+            $after = (float) $validatedData['stocks']['quantity'];
+            if (abs($before - $after) > 0.0005) {
                 $stock->update(['quantity' => $after]);
                 InventoryLog::record($product, $request->user(), 'adjusted', $after - $before, $after, 'Edited by admin');
             }
@@ -186,7 +210,7 @@ class ProductController extends Controller
      */
     public function destroy(Request $request, Product $product)
     {
-        $quantity = (int) ($product->stocks->quantity ?? 0);
+        $quantity = (float) ($product->stocks->quantity ?? 0);
         InventoryLog::record($product, $request->user(), 'archived', 0, $quantity, 'Product removed from list');
 
         // Free the barcode so a new product can use it.
@@ -202,30 +226,56 @@ class ProductController extends Controller
     public function restock(Request $request, Product $product)
     {
         $data = $request->validate([
-            'quantity' => 'required|integer|min:1|max:100000',
+            'quantity' => 'required|numeric|gt:0|max:100000',
             'note' => 'nullable|string|max:255',
             'client_ref' => 'nullable|string|max:64',
             'done_at' => 'nullable|date|before_or_equal:' . now()->addMinutes(10)->toDateTimeString(),
         ]);
 
-        return $this->changeStock($request, $product, 'restocked', (int) $data['quantity'], $data);
+        $quantity = static::checkQuantity($data['quantity'], $product->unit, 'quantity');
+        return $this->changeStock($request, $product, 'restocked', $quantity, $data);
     }
 
     /** Remove stock that is expired, damaged, or miscounted (Admin and Staff). */
     public function removeStock(Request $request, Product $product)
     {
         $data = $request->validate([
-            'quantity' => 'required|integer|min:1|max:100000',
+            'quantity' => 'required|numeric|gt:0|max:100000',
             'reason' => 'required|in:expired,damaged,adjusted',
             'note' => 'nullable|string|max:255',
             'client_ref' => 'nullable|string|max:64',
             'done_at' => 'nullable|date|before_or_equal:' . now()->addMinutes(10)->toDateTimeString(),
         ]);
 
-        return $this->changeStock($request, $product, $data['reason'], -(int) $data['quantity'], $data);
+        $quantity = static::checkQuantity($data['quantity'], $product->unit, 'quantity');
+        return $this->changeStock($request, $product, $data['reason'], -$quantity, $data);
     }
 
-    private function changeStock(Request $request, Product $product, string $type, int $change, array $data)
+    /**
+     * Pieces must be whole numbers; kilos and liters may have up to 3 decimals.
+     * Returns the quantity as a number, or stops with a clear message.
+     */
+    public static function checkQuantity($quantity, ?string $unit, string $field): float
+    {
+        $quantity = round((float) $quantity, 3);
+        if (!in_array($unit, ['kg', 'L'], true) && floor($quantity) != $quantity) {
+            throw ValidationException::withMessages([
+                $field => 'This item is counted per piece, so use a whole number.',
+            ]);
+        }
+        return $quantity;
+    }
+
+    /** Bundle price ("3 for ₱5") only applies to items sold per piece. */
+    private static function bundleFrom(array $data, string $unit): array
+    {
+        if (in_array($unit, ['kg', 'L'], true) || empty($data['bundle_qty'])) {
+            return [null, null];
+        }
+        return [(int) $data['bundle_qty'], round((float) $data['bundle_price'], 2)];
+    }
+
+    private function changeStock(Request $request, Product $product, string $type, float $change, array $data)
     {
         $clientRef = $data['client_ref'] ?? null;
         if ($clientRef && InventoryLog::where('client_ref', $clientRef)->exists()) {
@@ -238,7 +288,7 @@ class ProductController extends Controller
 
         $log = DB::transaction(function () use ($request, $product, $type, $change, $data, $clientRef) {
             $stock = $product->stocks()->lockForUpdate()->firstOrCreate([], ['quantity' => 0]);
-            $after = max(0, (int) $stock->quantity + $change);
+            $after = max(0, round((float) $stock->quantity + $change, 3));
             $stock->update(['quantity' => $after]);
 
             $extra = ['client_ref' => $clientRef];
@@ -254,8 +304,8 @@ class ProductController extends Controller
 
         return response()->json([
             'message' => $change > 0
-                ? "Added {$change} to {$product->product_name}."
-                : 'Removed ' . abs($change) . " from {$product->product_name} ({$type}).",
+                ? 'Added ' . Product::formatQty($change, $product->unit) . " to {$product->product_name}."
+                : 'Removed ' . Product::formatQty(abs($change), $product->unit) . " from {$product->product_name} ({$type}).",
             'log' => $log,
             'product' => $product->fresh()->load(['categories', 'stocks']),
         ]);
@@ -316,6 +366,7 @@ class ProductController extends Controller
                 'id' => $product->id,
                 'name' => $product->product_name,
                 'quantity' => $product->stocks->quantity ?? 0,
+                'unit' => $product->unit,
                 'price' => $product->price,
                 'image' => $product->image,
             ])
@@ -347,6 +398,7 @@ class ProductController extends Controller
                     'id' => $p->id,
                     'name' => $p->product_name,
                     'quantity' => $p->stocks->quantity ?? 0,
+                    'unit' => $p->unit,
                     'expiration_date' => $expiry->toDateString(),
                     'days_left' => $daysLeft,
                     'expired' => $daysLeft < 0,

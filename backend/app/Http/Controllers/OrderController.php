@@ -29,7 +29,7 @@ class OrderController extends Controller
                     'required', 'uuid',
                     Rule::exists('products', 'id')->where('store_id', $request->user()->store_id),
                 ],
-                'cart_items.*.quantity' => 'required|integer|min:1',
+                'cart_items.*.quantity' => 'required|numeric|gt:0|max:100000',
                 'payment_method' => 'nullable|in:cash,gcash,card,other',
                 // Sent by the offline queue: a unique id per sale + when it really happened
                 'client_ref' => 'nullable|string|max:64',
@@ -64,19 +64,20 @@ class OrderController extends Controller
 
             foreach ($validatedData['cart_items'] as $item) {
                 $product = Product::withTrashed()->with('stocks')->findOrFail($item['product_id']);
-                $quantity = $item['quantity'];
-                $stockBefore = $product->stocks->quantity;
+                $quantity = ProductController::checkQuantity($item['quantity'], $product->unit, 'cart_items');
+                $stockBefore = (float) ($product->stocks->quantity ?? 0);
 
                 // Live sales can't sell more than what's in stock.
                 // Offline sales already happened at the counter, so they are recorded anyway.
-                if (!$isOfflineSync && $stockBefore < $quantity) {
+                if (!$isOfflineSync && $stockBefore + 0.0005 < $quantity) {
                     DB::rollBack();
                     return response()->json([
                         'message' => 'Insufficient stock for product: ' . $product->product_name
                     ], Response::HTTP_BAD_REQUEST);
                 }
 
-                $lineTotal = $product->price * $quantity;
+                // Bundle prices ("3 for ₱5") are applied here.
+                $lineTotal = $product->lineTotal($quantity);
                 $totalPrice += $lineTotal;
 
                 $orderItems[] = [
@@ -84,6 +85,7 @@ class OrderController extends Controller
                     'quantity' => $quantity,
                     'list_price' => $product->price,
                     'unit_cost' => $product->cost,
+                    'line_total' => $lineTotal,
                     'created_at' => $soldAt,
                     'updated_at' => $soldAt,
                 ];
@@ -96,20 +98,20 @@ class OrderController extends Controller
                     'updated_at' => $soldAt,
                 ];
 
-                $stockAfter = max(0, $stockBefore - $quantity);
+                $stockAfter = max(0, round($stockBefore - $quantity, 3));
                 $product->stocks->update(['quantity' => $stockAfter]);
 
                 $note = null;
                 if ($isOfflineSync) {
                     $note = 'Offline sale synced';
                     if ($stockBefore < $quantity) {
-                        $note .= " (stock was only {$stockBefore}; please recount)";
+                        $note .= ' (stock was only ' . Product::formatQty($stockBefore, $product->unit) . '; please recount)';
                     }
                 }
                 $logs[] = [$product, -$quantity, $stockAfter, $note];
 
                 if ($stockAfter <= $threshold) {
-                    $message = 'Stock of ' . $product->product_name . ' is low (only ' . $stockAfter . ' left).';
+                    $message = 'Stock of ' . $product->product_name . ' is low (only ' . Product::formatQty($stockAfter, $product->unit) . ' left).';
                     $lowStockNotifications[] = $message;
                 }
             }
@@ -187,13 +189,14 @@ class OrderController extends Controller
     public function totalRevenue()
     {
 
-        // Profit = (selling price - cost) x quantity, for every item sold.
+        // Profit = what the customer paid - cost x quantity, for every item sold.
+        // line_total includes bundle prices; older sales don't have it, so use price x quantity.
         $revenue = DB::table('order_items')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->where('orders.store_id', request()->user()->store_id)
             ->when(Setting::salesResetAt(), fn ($q, $at) => $q->where('orders.created_at', '>=', $at))
-            ->sum(DB::raw('order_items.quantity * (order_items.list_price - COALESCE(order_items.unit_cost, products.cost))'));
+            ->sum(DB::raw('COALESCE(order_items.line_total, order_items.quantity * order_items.list_price) - order_items.quantity * COALESCE(order_items.unit_cost, products.cost)'));
 
         return response()->json([
             'revenue' => round((float) $revenue, 2),

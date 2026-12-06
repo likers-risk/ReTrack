@@ -23,8 +23,14 @@ class Product extends Model
         'cost',
         'auto_price',
         'expiration_date',
-        'image'
+        'image',
+        'unit',
+        'bundle_qty',
+        'bundle_price',
     ];
+
+    /** How an item is counted and sold. */
+    public const UNITS = ['pc', 'kg', 'L'];
 
     /** Always include these computed values when a product is sent to the frontend. */
     protected $appends = ['category_name', 'suggested_price'];
@@ -34,6 +40,8 @@ class Product extends Model
         'price' => 'float',
         'cost' => 'float',
         'auto_price' => 'boolean',
+        'bundle_qty' => 'integer',
+        'bundle_price' => 'float',
     ];
 
     /** Suggested Retail Price = cost + markup% (markup is set by the Admin in Settings). */
@@ -41,6 +49,38 @@ class Product extends Model
     {
         $markup = $markup ?? Setting::markup();
         return round($cost * (1 + $markup / 100), 2);
+    }
+
+    /** Pieces must be whole numbers; kilos and liters can have decimals. */
+    public function isLoose(): bool
+    {
+        return in_array($this->unit, ['kg', 'L'], true);
+    }
+
+    public function hasBundle(): bool
+    {
+        return !$this->isLoose() && $this->bundle_qty >= 2 && $this->bundle_price !== null;
+    }
+
+    /**
+     * What the customer pays for this many.
+     * Bundle example: 3 for ₱5, single ₱2 → 7 pieces = 2 bundles (₱10) + 1 single (₱2) = ₱12.
+     */
+    public function lineTotal(float $quantity): float
+    {
+        if ($this->hasBundle()) {
+            $bundles = intdiv((int) $quantity, $this->bundle_qty);
+            $singles = (int) $quantity % $this->bundle_qty;
+            return round($bundles * $this->bundle_price + $singles * (float) $this->price, 2);
+        }
+        return round((float) $this->price * $quantity, 2);
+    }
+
+    /** "2", "1.5 kg", "0.25 L" */
+    public static function formatQty(float $quantity, ?string $unit = 'pc'): string
+    {
+        $n = rtrim(rtrim(number_format($quantity, 3, '.', ''), '0'), '.');
+        return $unit && $unit !== 'pc' ? "{$n} {$unit}" : $n;
     }
 
     public function getSuggestedPriceAttribute(): float

@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useState } from "react";
-import { apiFetch, errorMessage } from "../api";
+import { apiFetch, errorMessage, formatQty, isLoose } from "../api";
 import { isNetworkError, queueStockChange } from "../offline";
 
 /**
@@ -17,15 +17,20 @@ export default function StockModal({ product, onClose, onDone }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const current = product.stocks?.quantity ?? 0;
-  const qty = parseInt(quantity, 10) || 0;
+  const current = Number(product.stocks?.quantity ?? 0);
+  const loose = isLoose(product);
+  // Kilos/liters can have decimals (a 25 kg sack, 0.5 kg spilled); pieces are whole.
+  const qty = loose
+    ? Math.round((parseFloat(quantity) || 0) * 1000) / 1000
+    : parseInt(quantity, 10) || 0;
+  const show = (n) => formatQty(n, product.unit);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    if (qty < 1) return setError("Enter a quantity of at least 1.");
+    if (loose ? qty <= 0 : qty < 1) return setError(loose ? "Enter an amount above 0." : "Enter a quantity of at least 1.");
     if (action === "remove-stock" && qty > current) {
-      return setError(`Only ${current} in stock.`);
+      return setError(`Only ${show(current)} in stock.`);
     }
 
     const saveOffline = () => {
@@ -69,7 +74,7 @@ export default function StockModal({ product, onClose, onDone }) {
           </div>
           <div className="modal-body">
             <p className="mb-3">
-              In stock now: <strong>{current}</strong>
+              In stock now: <strong>{show(current)}</strong>
             </p>
 
             <div className="btn-group w-100 mb-3" role="group">
@@ -91,17 +96,24 @@ export default function StockModal({ product, onClose, onDone }) {
 
             <label className="form-label" htmlFor="stock_qty">
               {action === "restock" ? "How many arrived?" : "How many to remove?"}
+              {loose && ` (${product.unit})`}
             </label>
-            <input
-              id="stock_qty"
-              type="number"
-              min="1"
-              className="form-control mb-3"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              autoFocus
-              required
-            />
+            <div className="input-group mb-3">
+              <input
+                id="stock_qty"
+                type="number"
+                inputMode={loose ? "decimal" : "numeric"}
+                min={loose ? "0.001" : "1"}
+                step={loose ? "0.001" : "1"}
+                className="form-control"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                placeholder={loose ? "e.g. 25 for one sack" : ""}
+                autoFocus
+                required
+              />
+              {loose && <span className="input-group-text">{product.unit}</span>}
+            </div>
 
             {action === "remove-stock" && (
               <>
@@ -132,7 +144,7 @@ export default function StockModal({ product, onClose, onDone }) {
 
             {qty > 0 && (
               <p className="small text-muted mt-2 mb-0">
-                Stock after: <strong>{action === "restock" ? current + qty : Math.max(0, current - qty)}</strong>
+                Stock after: <strong>{show(action === "restock" ? current + qty : Math.max(0, current - qty))}</strong>
               </p>
             )}
             {error && <div className="alert alert-danger mt-3 mb-0 py-2">{error}</div>}

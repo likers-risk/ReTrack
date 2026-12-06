@@ -1,4 +1,4 @@
-import { apiFetch, errorMessage } from "./api";
+import { apiFetch, errorMessage, formatQty, lineTotal } from "./api";
 
 /**
  * Offline mode (SRS: record sales, view stock and add stock without internet,
@@ -65,7 +65,7 @@ function adjustSavedStock(productId, change) {
           ...p,
           stocks: {
             ...(p.stocks || {}),
-            quantity: Math.max(0, (p.stocks?.quantity || 0) + change),
+            quantity: Math.max(0, Math.round(((p.stocks?.quantity || 0) + change) * 1000) / 1000),
           },
         }
       : p
@@ -85,12 +85,12 @@ function setQueue(queue) {
 /** Save a sale made without internet. */
 export function queueSale(cartItems, paymentMethod) {
   const items = cartItems.map((i) => ({ product_id: i.id, quantity: i.quantity }));
-  const total = cartItems.reduce((s, i) => s + Number(i.price) * i.quantity, 0);
+  const total = cartItems.reduce((s, i) => s + lineTotal(i, i.quantity), 0);
   const entry = {
     id: newId(),
     kind: "sale",
     created_at: new Date().toISOString(),
-    label: cartItems.map((i) => `${i.quantity}× ${i.product_name}`).join(", "),
+    label: cartItems.map((i) => `${formatQty(i.quantity, i.unit)}× ${i.product_name}`).join(", "),
     total,
     body: { cart_items: items, payment_method: paymentMethod },
   };

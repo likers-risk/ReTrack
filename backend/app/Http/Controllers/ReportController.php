@@ -40,6 +40,7 @@ class ReportController extends Controller
                 'categories.category_name',
                 'order_items.quantity',
                 'order_items.list_price',
+                'order_items.line_total',
                 DB::raw('COALESCE(order_items.unit_cost, products.cost) as unit_cost'),
             ])
             ->get();
@@ -63,7 +64,7 @@ class ReportController extends Controller
         $ordersByPayment = [];
 
         // Adds one sold line to a group (a day, a product, a category...)
-        $add = function (array &$bucket, $key, array $label, float $sales, float $cost, int $qty) use ($blank) {
+        $add = function (array &$bucket, $key, array $label, float $sales, float $cost, float $qty) use ($blank) {
             $bucket[$key] ??= $blank($label);
             $bucket[$key]['sales'] += $sales;
             $bucket[$key]['cost'] += $cost;
@@ -72,8 +73,9 @@ class ReportController extends Controller
         };
 
         foreach ($rows as $r) {
-            $qty = (int) $r->quantity;
-            $sales = $qty * (float) $r->list_price;
+            $qty = (float) $r->quantity;
+            // line_total includes bundle prices ("3 for ₱5"); older sales don't have it.
+            $sales = $r->line_total !== null ? (float) $r->line_total : $qty * (float) $r->list_price;
             $cost = $qty * (float) $r->unit_cost;
             $period = $periodKey(Carbon::parse($r->created_at, $tz));
             $category = $r->category_name ?: 'Uncategorized';
@@ -102,6 +104,7 @@ class ReportController extends Controller
                 foreach (['sales', 'cost', 'profit'] as $k) {
                     $row[$k] = round($row[$k], 2);
                 }
+                $row['items'] = round($row['items'], 3);
                 $row['margin'] = $row['sales'] > 0 ? round($row['profit'] / $row['sales'] * 100, 1) : 0;
                 return $row;
             }, $list));

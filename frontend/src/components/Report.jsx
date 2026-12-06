@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_URL } from "../config";
+import { formatQty } from "../api";
 
 const Reports = () => {
   const [totalSales, setTotalSales] = useState(0);
@@ -159,7 +160,7 @@ const Reports = () => {
               >
                 {item.name}
                 <span className="badge bg-danger rounded-pill">
-                  {item.quantity}
+                  {formatQty(item.quantity, item.unit)}
                 </span>
               </li>
             ))}

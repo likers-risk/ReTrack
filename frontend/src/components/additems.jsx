@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { API_URL } from "../config";
 import BarcodeScanner from "./BarcodeScanner";
 import ImagePicker from "./ImagePicker";
+import UnitBundleFields from "./UnitBundleFields";
 import { apiFetch, peso } from "../api";
 
 const AddItems = () => {
@@ -19,6 +20,10 @@ const AddItems = () => {
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [quantity, setQuantity] = useState("");
+  // Sold by piece / kilo / liter, and an optional bundle price (3 for ₱5)
+  const [sale, setSale] = useState({ unit: "pc", bundle_qty: "", bundle_price: "" });
+  const loose = sale.unit === "kg" || sale.unit === "L";
+  const per = loose ? ` per ${sale.unit}` : "";
   const [expiration_date, setExpiration] = useState("");
   const [image, setImage] = useState(null);
   const [error, setError] = useState("");
@@ -89,6 +94,11 @@ const AddItems = () => {
     if (!autoPrice) formData.append("price", price);
     formData.append("cost", cost);
     formData.append("quantity", quantity);
+    formData.append("unit", sale.unit);
+    if (!loose && sale.bundle_qty !== "") {
+      formData.append("bundle_qty", sale.bundle_qty);
+      formData.append("bundle_price", sale.bundle_price);
+    }
     formData.append("expiration_date", expiration_date);
     if (image) formData.append("image", image);
 
@@ -112,6 +122,7 @@ const AddItems = () => {
         setSupplier("");
         setAutoPrice(false);
         setPrice("");
+        setSale({ unit: "pc", bundle_qty: "", bundle_price: "" });
         setCost("");
         setQuantity("");
         setExpiration("");
@@ -304,9 +315,16 @@ const AddItems = () => {
                   />
                 </div>
 
+                <div className="col-12">
+                  <UnitBundleFields
+                    value={{ ...sale, price: autoPrice ? suggestedPrice ?? "" : price }}
+                    onChange={(changes) => setSale((prev) => ({ ...prev, ...changes }))}
+                  />
+                </div>
+
                 <div className="col-sm-6 col-md-3 d-flex flex-column justify-content-end">
                   <label htmlFor="cost" className="form-label small fw-semibold mb-1">
-                    Cost (₱)
+                    Cost (₱{per})
                   </label>
                   <input
                     type="number"
@@ -323,7 +341,7 @@ const AddItems = () => {
 
                 <div className="col-sm-6 col-md-3 d-flex flex-column justify-content-end">
                   <label htmlFor="price" className="form-label small fw-semibold mb-1">
-                    Selling price (₱)
+                    Selling price (₱{per})
                   </label>
                   <input
                     type="number"
@@ -341,11 +359,13 @@ const AddItems = () => {
 
                 <div className="col-sm-6 col-md-3 d-flex flex-column justify-content-end">
                   <label htmlFor="quantity" className="form-label small fw-semibold mb-1">
-                    Quantity
+                    {loose ? `Stock (${sale.unit})` : "Quantity"}
                   </label>
                   <input
                     type="number"
                     id="quantity"
+                    min="0"
+                    step={loose ? "0.001" : "1"}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     placeholder="Quantity"

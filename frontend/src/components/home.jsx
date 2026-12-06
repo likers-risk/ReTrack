@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { API_URL } from "../config";
-import { apiFetch, peso } from "../api";
+import { apiFetch, peso, formatQty, priceLabel } from "../api";
 
 export default function Home() {
   const { isDarkMode } = useTheme();
@@ -258,7 +258,7 @@ export default function Home() {
                         border: "1px solid #dee2e6",
                       }}
                     >
-                      {peso(p.price)}
+                      {priceLabel(p)}
                     </td>
                     <td
                       style={{
@@ -268,7 +268,7 @@ export default function Home() {
                         border: "1px solid #dee2e6",
                       }}
                     >
-                      {p.stocks?.quantity}
+                      {formatQty(p.stocks?.quantity, p.unit)}
                     </td>
                     <td
                       style={{
@@ -337,7 +337,7 @@ export default function Home() {
               <li key={p.id} className="list-group-item d-flex justify-content-between align-items-center">
                 <span>
                   <span className="fw-semibold">{p.name}</span>{" "}
-                  <small className="text-muted">({p.quantity} in stock)</small>
+                  <small className="text-muted">({formatQty(p.quantity, p.unit)} in stock)</small>
                 </span>
                 <span className={`badge rounded-pill ${p.expired ? "bg-danger" : p.days_left <= 7 ? "bg-warning text-dark" : "bg-secondary"}`}>
                   {p.expired
@@ -375,7 +375,7 @@ export default function Home() {
               >
                 <span className="fw-semibold">{p.product_name}</span>
                 <span className="badge bg-danger rounded-pill">
-                  {p.stocks?.quantity}
+                  {formatQty(p.stocks?.quantity, p.unit)}
                 </span>
               </li>
             ))}

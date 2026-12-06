@@ -13,6 +13,11 @@ class Stock extends Model
         'quantity'
     ];
 
+    // Decimals allowed (1.5 kg); sent as a number, not text.
+    protected $casts = [
+        'quantity' => 'float',
+    ];
+
     public function products(): BelongsTo
     {
         return $this->belongsTo(Product::class);

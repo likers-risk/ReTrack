@@ -5,7 +5,9 @@ import { API_URL } from "../config";
 import BarcodeScanner from "./BarcodeScanner";
 import ImagePicker from "./ImagePicker";
 import StockModal from "./StockModal";
-import { apiFetch, errorMessage, peso, imageSrc } from "../api";
+import { apiFetch, errorMessage, peso, imageSrc, formatQty, isLoose, lineTotal, bundleLabel, priceLabel, hasBundle } from "../api";
+import UnitBundleFields from "./UnitBundleFields";
+import WeighModal from "./WeighModal";
 import { getSavedProducts, isNetworkError, queueSale, saveProducts } from "../offline";
 
 const ProductView = () => {
@@ -28,6 +30,8 @@ const ProductView = () => {
     () => localStorage.getItem("retrack_shop_view") || "grid"
   );
   const [categoryFilter, setCategoryFilter] = useState("");
+  // Item sold by kilo/liter waiting for its amount: { product, initial }
+  const [weighItem, setWeighItem] = useState(null);
   const scanInputRef = useRef(null);
 
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -41,8 +45,9 @@ const ProductView = () => {
   const navigate = useNavigate();
   const isAdmin = localStorage.getItem("role") === "Admin";
 
+  // lineTotal applies bundle prices (3 for ₱5) and kilo/liter amounts.
   const totalPrice = cartItems.reduce(
-    (sum, item) => sum + item.price * item.quantity,
+    (sum, item) => sum + lineTotal(item, item.quantity),
     0
   );
 
@@ -152,19 +157,38 @@ const ProductView = () => {
     term.trim() ? searchProducts(term) : fetchProducts();
   };
 
-  const handleAddToCart = (product) => {
+  // Put an amount of a product in the cart (adds to what's already there).
+  const addToCart = useCallback((product, amount = 1) => {
     setCartItems((prevCart) => {
-      const existingProduct = prevCart.find((item) => item.id === product.id);
-      if (existingProduct) {
+      const existing = prevCart.find((item) => item.id === product.id);
+      if (existing) {
         return prevCart.map((item) =>
           item.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
+            ? { ...item, quantity: Math.round((item.quantity + amount) * 1000) / 1000 }
             : item
         );
-      } else {
-        return [...prevCart, { ...product, quantity: 1 }];
       }
+      return [...prevCart, { ...product, quantity: amount }];
     });
+  }, []);
+
+  // Pieces go straight in; kilos/liters ask "how many?" first.
+  const handleAddToCart = useCallback(
+    (product) => {
+      if (isLoose(product)) setWeighItem({ product, initial: null });
+      else addToCart(product, 1);
+    },
+    [addToCart]
+  );
+
+  const confirmWeigh = (qty) => {
+    const { product, initial } = weighItem;
+    if (initial) {
+      setCartItems((prev) => prev.map((i) => (i.id === product.id ? { ...i, quantity: qty } : i)));
+    } else {
+      addToCart(product, qty);
+    }
+    setWeighItem(null);
   };
 
   // Look up a scanned barcode and put that product in the cart.
@@ -187,40 +211,27 @@ const ProductView = () => {
         setScanMessage({ type: "danger", text: `No product with barcode ${code}.` });
         return;
       }
-      setCartItems((prevCart) => {
-        const existing = prevCart.find((item) => item.id === data.product.id);
-        if (existing) {
-          return prevCart.map((item) =>
-            item.id === data.product.id
-              ? { ...item, quantity: item.quantity + 1 }
-              : item
-          );
-        }
-        return [...prevCart, { ...data.product, quantity: 1 }];
+      handleAddToCart(data.product);
+      setScanMessage({
+        type: "success",
+        text: isLoose(data.product)
+          ? `Found ${data.product.product_name}. Enter the amount.`
+          : `Added ${data.product.product_name} to cart.`,
       });
-      setScanMessage({ type: "success", text: `Added ${data.product.product_name} to cart.` });
     } catch {
       // Offline: look in the products saved on this device.
       const product = getSavedProducts().products.find((p) => p.barcode === code);
       if (!product) {
         setScanMessage({ type: "danger", text: `Offline: no saved product with barcode ${code}.` });
       } else {
-        setCartItems((prevCart) => {
-          const existing = prevCart.find((item) => item.id === product.id);
-          if (existing) {
-            return prevCart.map((item) =>
-              item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-            );
-          }
-          return [...prevCart, { ...product, quantity: 1 }];
-        });
+        handleAddToCart(product);
         setScanMessage({ type: "success", text: `Added ${product.product_name} to cart (offline).` });
       }
     } finally {
       setScanCode("");
       scanInputRef.current?.focus();
     }
-  }, []);
+  }, [handleAddToCart]);
 
   const handleCameraScan = useCallback(
     (code) => {
@@ -313,6 +324,7 @@ const ProductView = () => {
   };
 
   const handleQuantityChange = (productId, value) => {
+    // Pieces only (kilos/liters are changed with the "how many" pop-up).
     const newQuantity = Math.max(1, parseInt(value) || 1);
     setCartItems((prevCart) =>
       prevCart.map((item) =>
@@ -347,6 +359,11 @@ const ProductView = () => {
       formData.append("price", product.price || 0);
       formData.append("cost", product.cost || 0);
       formData.append("stocks[quantity]", product.stocks?.quantity || 0);
+      formData.append("unit", product.unit || "pc");
+      // Always sent, so turning the bundle off removes it.
+      const bundle = !isLoose(product) && product.bundle_qty !== "" && product.bundle_qty != null;
+      formData.append("bundle_qty", bundle ? product.bundle_qty : "");
+      formData.append("bundle_price", bundle ? product.bundle_price ?? "" : "");
       formData.append("expiration_date", product.expiration_date || "");
 
       if (product.imageFile) {
@@ -580,6 +597,15 @@ const ProductView = () => {
               }}
             />
           )}
+          {weighItem && (
+            <WeighModal
+              product={weighItem.product}
+              initial={weighItem.initial}
+              isDarkMode={isDarkMode}
+              onConfirm={confirmWeigh}
+              onClose={() => setWeighItem(null)}
+            />
+          )}
           {showScanner && (
             <BarcodeScanner
               onDetected={handleCameraScan}
@@ -787,8 +813,14 @@ const ProductView = () => {
                         className="fw-bold mb-1"
                         style={{ fontSize: "18px", color: "#4f46e5" }}
                       >
-                        {peso(p.price)}
+                        {priceLabel(p)}
                       </p>
+                      {hasBundle(p) && (
+                        <span className="badge text-bg-success mb-2 align-self-start">
+                          <i className="fa-solid fa-tags me-1"></i>
+                          {bundleLabel(p)}
+                        </span>
+                      )}
 
                       <div className="d-flex justify-content-between align-items-center mb-2">
                         <span
@@ -800,7 +832,7 @@ const ProductView = () => {
                         >
                           Stock:{" "}
                           <span className="fw-semibold">
-                            {p.stocks?.quantity}
+                            {formatQty(p.stocks?.quantity, p.unit)}
                           </span>
                         </span>
                         <span
@@ -960,6 +992,18 @@ const ProductView = () => {
                             }}
                           >
                             {item.product_name}
+                            <small
+                              className="d-block fw-normal"
+                              style={{ color: isDarkMode ? "#9ca3af" : "#6b7280", fontSize: "12px" }}
+                            >
+                              {priceLabel(item)}
+                              {hasBundle(item) && (
+                                <>
+                                  {" · "}
+                                  <span className="text-success">{bundleLabel(item)}</span>
+                                </>
+                              )}
+                            </small>
                           </h6>
                           <span
                             className="fw-bold ms-2"
@@ -968,12 +1012,23 @@ const ProductView = () => {
                               fontSize: "14px",
                             }}
                           >
-                            {peso(item.price * item.quantity)}
+                            {peso(lineTotal(item, item.quantity))}
                           </span>
                         </div>
 
                         {/* Quantity Controls */}
                         <div className="d-flex align-items-center justify-content-between">
+                          {isLoose(item) ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-primary"
+                              onClick={() => setWeighItem({ product: item, initial: item.quantity })}
+                              title="Change the amount"
+                            >
+                              {formatQty(item.quantity, item.unit)}
+                              <i className="fa-solid fa-pen ms-2" style={{ fontSize: "10px" }}></i>
+                            </button>
+                          ) : (
                           <div className="d-flex align-items-center gap-2">
                             <button
                               className="btn btn-sm d-flex align-items-center justify-content-center"
@@ -1034,6 +1089,7 @@ const ProductView = () => {
                               ></i>
                             </button>
                           </div>
+                          )}
 
                           <button
                             className="btn btn-sm d-flex align-items-center gap-1"
@@ -1201,6 +1257,17 @@ const ProductView = () => {
                   }
                 />
 
+                <UnitBundleFields
+                  idPrefix="update_"
+                  value={{
+                    unit: selectedProduct.unit || "pc",
+                    bundle_qty: selectedProduct.bundle_qty ?? "",
+                    bundle_price: selectedProduct.bundle_price ?? "",
+                    price: selectedProduct.price ?? "",
+                  }}
+                  onChange={(changes) => setSelectedProduct((prev) => ({ ...prev, ...changes }))}
+                />
+
                 <div className="form-check form-switch mb-1">
                   <input
                     className="form-check-input"
@@ -1225,8 +1292,13 @@ const ProductView = () => {
                   </small>
                 )}
 
+                <label className="form-label small fw-semibold mb-1" htmlFor="update_price">
+                  Selling price (₱{isLoose(selectedProduct) ? ` per ${selectedProduct.unit}` : ""})
+                </label>
                 <input
+                  id="update_price"
                   type="number"
+                  step="0.01"
                   className="form-control mb-2"
                   placeholder="Price"
                   disabled={!!selectedProduct.auto_price}
@@ -1239,8 +1311,13 @@ const ProductView = () => {
                   }
                 />
 
+                <label className="form-label small fw-semibold mb-1" htmlFor="update_cost">
+                  Cost (₱{isLoose(selectedProduct) ? ` per ${selectedProduct.unit}` : ""})
+                </label>
                 <input
+                  id="update_cost"
                   type="number"
+                  step="0.01"
                   className="form-control mb-2"
                   placeholder="Cost"
                   value={selectedProduct.cost ?? ""}
@@ -1252,8 +1329,14 @@ const ProductView = () => {
                   }
                 />
 
+                <label className="form-label small fw-semibold mb-1" htmlFor="update_quantity">
+                  {isLoose(selectedProduct) ? `Stock (${selectedProduct.unit})` : "Quantity"}
+                </label>
                 <input
+                  id="update_quantity"
                   type="number"
+                  min="0"
+                  step={isLoose(selectedProduct) ? "0.001" : "1"}
                   className="form-control mb-2"
                   placeholder="Quantity"
                   value={selectedProduct.stocks?.quantity ?? 0}
@@ -1390,10 +1473,13 @@ function ProductList({ groups, isDarkMode, isAdmin, onAdd, onStock, onUpdate, on
                         )}
                       </td>
                       <td style={{ ...cell, color: "#4f46e5", fontWeight: 600, whiteSpace: "nowrap" }}>
-                        {peso(p.price)}
+                        {priceLabel(p)}
+                        {hasBundle(p) && (
+                          <small className="d-block text-success fw-normal">{bundleLabel(p)}</small>
+                        )}
                       </td>
                       <td style={{ ...cell, color: qty <= 0 ? "#dc2626" : text, fontWeight: qty <= 0 ? 600 : 400 }}>
-                        {qty <= 0 ? "Out" : qty}
+                        {qty <= 0 ? "Out" : formatQty(qty, p.unit)}
                       </td>
                       <td className="d-none d-sm-table-cell" style={{ ...cell, color: muted, whiteSpace: "nowrap", fontSize: "13px" }}>
                         {p.expiration_date

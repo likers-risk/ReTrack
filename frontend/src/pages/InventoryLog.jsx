@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch, errorMessage } from "../api";
+import { apiFetch, errorMessage, formatQty } from "../api";
 
 const TYPES = {
   added: { label: "New product", color: "primary" },
@@ -101,9 +101,10 @@ export default function InventoryLog() {
                     <td>{log.product_name}</td>
                     <td><span className={`badge bg-${t.color}`}>{t.label}</span></td>
                     <td className={`text-end fw-semibold ${log.quantity_change < 0 ? "text-danger" : "text-success"}`}>
-                      {log.quantity_change > 0 ? `+${log.quantity_change}` : log.quantity_change}
+                      {log.quantity_change > 0 ? "+" : ""}
+                      {formatQty(log.quantity_change, log.unit)}
                     </td>
-                    <td className="text-end">{log.quantity_after ?? "—"}</td>
+                    <td className="text-end">{log.quantity_after == null ? "—" : formatQty(log.quantity_after, log.unit)}</td>
                     <td>{log.username || "—"}</td>
                     <td className="small text-muted">{log.note}</td>
                   </tr>
