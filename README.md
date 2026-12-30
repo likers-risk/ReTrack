@@ -144,12 +144,10 @@ php artisan test
 
 | Member | Role | Contributions |
 |---|---|---|
-| Princess Eyre M. Bonghanoy | Project leader | [TO BE FILLED BY THE GROUP] |
-| Nick Rainier Callanta | [TO BE FILLED] | [TO BE FILLED BY THE GROUP] |
-| Judith Isaga | [TO BE FILLED] | [TO BE FILLED BY THE GROUP] |
-| Rusell Pernito | [TO BE FILLED] | [TO BE FILLED BY THE GROUP] |
-| Yuu Coles | [TO BE FILLED] | [TO BE FILLED BY THE GROUP] |
+| Princess Eyre M. Bonghanoy | Project leader | Lead Interviewer |
+| Nick Rainier Callanta | System Analyst | Documentation Lead |
+| Judith Isaga | Developer | Tester |
+| Rusell Pernito | Lead Developer | Assist Documentation |
+| Yuu Coles | UI/UX Designer | Assist Documentation |
 
 ## License
-
-[TO BE FILLED BY THE GROUP, or remove this section]
